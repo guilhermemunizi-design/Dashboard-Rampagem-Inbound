@@ -64,7 +64,9 @@ def _mint_token() -> str:
         B2B_API_BASE + "b2x-iam/v1/admin/get_token",
         headers={
             **_base_headers(),
-            "authorization": st.secrets.get("B2B_OPS_TOKEN") or "",
+            # o endpoint exige o header preenchido, mas nao valida o valor:
+            # quem autoriza de fato e o cookie b2b-sso-ticket
+            "authorization": st.secrets.get("B2B_OPS_TOKEN") or "none",
             "cookie": f"b2b-sso-ticket={_ticket()}",
         },
         timeout=30,
