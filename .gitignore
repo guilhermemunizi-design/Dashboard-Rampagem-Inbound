@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+**/.streamlit/secrets.toml
+
+# bases pesadas e capturas com credenciais
+Base completa biztobiz.dim_reporttaxijob/
+b2b-ops.intra.didiglobal.com.har
+curl_b2b*.txt
+b2b_auth.json
+*.log
