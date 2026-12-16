@@ -151,14 +151,30 @@ def build_ramping_table(
     rides_daily: pd.DataFrame,
     as_of: pd.Timestamp,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Retorna (tabela calculada, empresas que nao cruzaram com dim_company)."""
+    """Retorna (tabela calculada, empresas sem dado suficiente para o calculo).
+
+    A 2a tabela junta tres motivos de exclusao, marcados em "motivo":
+    - "sem_empresa_hubspot": o deal nao tem nenhuma empresa associada no
+      HubSpot (deal "orfao"); nao ha hubspot_company_id para cruzar.
+    - "sem_closedate": o deal nao tem a data-ancora (Previsao de fechamento)
+      preenchida no HubSpot, entao nao ha dia 0 para calcular a regua.
+    - "sem_dim_company": o hubspotid do deal nao existe em nenhuma linha de
+      dim_company (falta de cadastro na base B2B Performance).
+    """
     hub_df = pd.DataFrame(companies_hubspot)
     if hub_df.empty:
-        return pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame(columns=["company_name", "owner_name", "pipeline_label", "hubspot_company_id", "motivo"])
 
     hub_df["hubspot_company_id"] = pd.to_numeric(hub_df["hubspot_company_id"], errors="coerce")
     hub_df["cft_date"] = pd.to_datetime(hub_df["cft_date"], errors="coerce", utc=True).dt.tz_localize(None)
-    hub_df = hub_df.dropna(subset=["hubspot_company_id", "cft_date"])
+
+    sem_empresa_hubspot = hub_df[hub_df["hubspot_company_id"].isna()].copy()
+    sem_empresa_hubspot["motivo"] = "sem_empresa_hubspot"
+    hub_df = hub_df.dropna(subset=["hubspot_company_id"])
+
+    sem_closedate = hub_df[hub_df["cft_date"].isna()].copy()
+    sem_closedate["motivo"] = "sem_closedate"
+    hub_df = hub_df.dropna(subset=["cft_date"])
 
     # Uma empresa pode ter deals em mais de um pipeline: manter so o mais
     # prioritario (Inbound Ramp) para nao duplicar a contagem de corridas.
@@ -166,7 +182,10 @@ def build_ramping_table(
     hub_df = hub_df.sort_values(["_priority", "cft_date"]).drop_duplicates("hubspot_company_id", keep="first")
 
     merged = hub_df.merge(companies_master, left_on="hubspot_company_id", right_on="hubspotid", how="inner")
-    unmatched = hub_df[~hub_df["hubspot_company_id"].isin(companies_master["hubspotid"])]
+    sem_dim_company = hub_df[~hub_df["hubspot_company_id"].isin(companies_master["hubspotid"])].copy()
+    sem_dim_company["motivo"] = "sem_dim_company"
+
+    unmatched = pd.concat([sem_empresa_hubspot, sem_closedate, sem_dim_company], ignore_index=True)
 
     rides_by_company = rides_daily.groupby("companyid")
     rows = []

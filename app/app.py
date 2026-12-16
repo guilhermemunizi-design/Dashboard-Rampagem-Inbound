@@ -144,12 +144,25 @@ def render_pipeline_coverage(scope: pd.DataFrame, unmatched: pd.DataFrame, total
         )
         if not unmatched.empty:
             st.caption(
-                f"{len(unmatched)} negócio(s) sem empresa correspondente em dim_company. "
-                "Causa mais comum: registro de empresa duplicado no HubSpot (o site cria uma "
-                "empresa nova) ou hubspotid ausente/zerado na base B2B."
+                f"{len(unmatched)} negócio(s) sem dado suficiente para calcular a rampagem, "
+                "por três motivos possíveis: deal sem empresa associada no HubSpot, sem "
+                "'Previsão de fechamento' preenchida (sem dia 0 para calcular a régua), ou "
+                "sem empresa correspondente em dim_company (registro duplicado no HubSpot, "
+                "ou hubspotid ainda não cadastrado na base B2B)."
             )
+            unmatched_display = unmatched[
+                ["company_name", "owner_name", "pipeline_label", "hubspot_company_id", "motivo"]
+            ].copy()
+            unmatched_display["motivo"] = unmatched_display["motivo"].map(
+                {
+                    "sem_empresa_hubspot": "Deal sem empresa associada no HubSpot",
+                    "sem_closedate": "Sem Previsão de fechamento no HubSpot",
+                    "sem_dim_company": "Sem cadastro em dim_company",
+                }
+            )
+            unmatched_display.columns = ["Empresa", "Responsável", "Pipeline", "ID HubSpot", "Motivo"]
             st.dataframe(
-                unmatched[["company_name", "owner_name", "pipeline_label", "hubspot_company_id"]],
+                unmatched_display,
                 width="stretch",
                 hide_index=True,
             )
@@ -353,7 +366,7 @@ def render_detail_table(df: pd.DataFrame):
     display_df["current_month_pct"] = (display_df["current_month_pct"] * 100).map(lambda v: f"{v:.1f}%")
     display_df["status"] = display_df["status"].map(STATUS_LABELS)
     display_df.columns = (
-        ["Empresa", "Início", "Responsável", "Pipeline", "Potencial mês", "Qtd de corridas",
+        ["Empresa", "Previsão de fechamento", "Responsável", "Pipeline", "Potencial mês", "Qtd de corridas",
          "Dias desde início", "Mês de rampagem", "% da meta", "Status"] + [f"{d}d" for d in MILESTONE_DAYS]
     )
     st.dataframe(display_df, width="stretch", hide_index=True)

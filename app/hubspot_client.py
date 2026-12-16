@@ -3,11 +3,16 @@
 Fatos confirmados em producao (descobertos consultando a API real):
 - Pipeline "B2B Inbound Ramp" = 917374722
   - Estagio "5. Ramping" = 1480136798 (empresa fez 1a CFT e esta rampando)
-  - Data-ancora (dia 0) = hs_v2_date_entered_1480136798
 - Pipeline "B2B Website Table" = 917378965
-  - Nao tem estagio de ramping nem data de CFT. O estagio de conclusao e
-    "Self Onboarding" = 1403595783 (141 deals, data de entrada 100% preenchida),
-    usado como data-ancora (proxy do inicio de operacao).
+  - Nao tem estagio de ramping nem data de CFT dedicada. O estagio de
+    conclusao e "Self Onboarding" = 1403595783 (141 deals).
+- Data-ancora (dia 0 da rampagem, nos dois pipelines) = closedate ("Previsao
+  de fechamento" no HubSpot). Confirmado no board da Delta Servicos de
+  Vigilancia Ltda: closedate = 17/08/2026, mesma data anotada como 1a CFT.
+  O campo hs_v2_date_entered_<estagio> (data de entrada no estagio) NAO serve
+  como proxy no Inbound Ramp: diverge do closedate em 16 das 17 contas
+  (mediana de 67 dias, maximo 126) - e lancado bem depois da CFT real. No
+  Website Table as duas datas praticamente coincidem (mediana de 0 dias).
 - Meta mensal ("Potencial Mes") = share_vs_potencial_total. E o unico campo de
   potencial preenchido de forma consistente (os demais candidatos:
   potencial_mes_99, potencial_de_corridas, corridas_potencial_99app etc.
@@ -21,22 +26,24 @@ import streamlit as st
 
 HUBSPOT_BASE_URL = "https://api.hubapi.com"
 
+CFT_ANCHOR_PROPERTY = "closedate"
+
 PIPELINES = [
     {
         "key": "inbound",
         "label": "B2B Inbound Ramp",
         "pipeline_id": "917374722",
         "stage_id": "1480136798",
-        "anchor_property": "hs_v2_date_entered_1480136798",
-        "anchor_description": "entrada no estagio '5. Ramping' (1a CFT)",
+        "anchor_property": CFT_ANCHOR_PROPERTY,
+        "anchor_description": "Previsão de fechamento (closedate) — data da 1a CFT",
     },
     {
         "key": "website",
         "label": "B2B Website Table",
         "pipeline_id": "917378965",
         "stage_id": "1403595783",
-        "anchor_property": "hs_v2_date_entered_1403595783",
-        "anchor_description": "entrada em 'Self Onboarding' (proxy do inicio de operacao)",
+        "anchor_property": CFT_ANCHOR_PROPERTY,
+        "anchor_description": "Previsão de fechamento (closedate) — proxy do inicio de operacao",
     },
 ]
 
@@ -166,13 +173,14 @@ def get_ramping_companies() -> list[dict]:
         for deal in deals:
             props = deal["properties"]
             company_id = deal_to_company.get(deal["id"])
-            if not company_id:
-                continue
             owner_id = props.get("hubspot_owner_id")
             owner = owners.get(str(owner_id), {}) if owner_id else {}
             potencial = props.get("share_vs_potencial_total")
             rows.append(
                 {
+                    # None quando o deal nao tem empresa associada no HubSpot
+                    # (deal "orfao"): mantido na lista para nao desaparecer
+                    # silenciosamente - vira pendencia visivel no dashboard.
                     "hubspot_company_id": company_id,
                     "deal_id": deal["id"],
                     "company_name": (companies.get(company_id) or {}).get("name") or props.get("dealname"),
