@@ -145,6 +145,21 @@ def compute_company_ramping(
     )
 
 
+UNMATCHED_COLUMNS = ["company_name", "owner_name", "pipeline_label", "hubspot_company_id", "motivo"]
+
+
+def _mark_motivo(df: pd.DataFrame, motivo: str) -> pd.DataFrame:
+    """Recorta so as colunas de UNMATCHED_COLUMNS (menos 'motivo') e marca o motivo.
+
+    Garante o schema de saida de forma explicita - pd.concat de varios
+    DataFrames vazios nao garante quais colunas sobrevivem entre versoes
+    do pandas, entao nunca dependemos disso aqui.
+    """
+    out = df.reindex(columns=[c for c in UNMATCHED_COLUMNS if c != "motivo"]).copy()
+    out["motivo"] = motivo
+    return out
+
+
 def build_ramping_table(
     companies_hubspot: list[dict],
     companies_master: pd.DataFrame,
@@ -163,17 +178,15 @@ def build_ramping_table(
     """
     hub_df = pd.DataFrame(companies_hubspot)
     if hub_df.empty:
-        return pd.DataFrame(), pd.DataFrame(columns=["company_name", "owner_name", "pipeline_label", "hubspot_company_id", "motivo"])
+        return pd.DataFrame(), pd.DataFrame(columns=UNMATCHED_COLUMNS)
 
     hub_df["hubspot_company_id"] = pd.to_numeric(hub_df["hubspot_company_id"], errors="coerce")
     hub_df["cft_date"] = pd.to_datetime(hub_df["cft_date"], errors="coerce", utc=True).dt.tz_localize(None)
 
-    sem_empresa_hubspot = hub_df[hub_df["hubspot_company_id"].isna()].copy()
-    sem_empresa_hubspot["motivo"] = "sem_empresa_hubspot"
+    sem_empresa_hubspot = _mark_motivo(hub_df[hub_df["hubspot_company_id"].isna()], "sem_empresa_hubspot")
     hub_df = hub_df.dropna(subset=["hubspot_company_id"])
 
-    sem_closedate = hub_df[hub_df["cft_date"].isna()].copy()
-    sem_closedate["motivo"] = "sem_closedate"
+    sem_closedate = _mark_motivo(hub_df[hub_df["cft_date"].isna()], "sem_closedate")
     hub_df = hub_df.dropna(subset=["cft_date"])
 
     # Uma empresa pode ter deals em mais de um pipeline: manter so o mais
@@ -182,10 +195,13 @@ def build_ramping_table(
     hub_df = hub_df.sort_values(["_priority", "cft_date"]).drop_duplicates("hubspot_company_id", keep="first")
 
     merged = hub_df.merge(companies_master, left_on="hubspot_company_id", right_on="hubspotid", how="inner")
-    sem_dim_company = hub_df[~hub_df["hubspot_company_id"].isin(companies_master["hubspotid"])].copy()
-    sem_dim_company["motivo"] = "sem_dim_company"
+    sem_dim_company = _mark_motivo(
+        hub_df[~hub_df["hubspot_company_id"].isin(companies_master["hubspotid"])], "sem_dim_company"
+    )
 
-    unmatched = pd.concat([sem_empresa_hubspot, sem_closedate, sem_dim_company], ignore_index=True)
+    unmatched = pd.concat(
+        [sem_empresa_hubspot, sem_closedate, sem_dim_company], ignore_index=True
+    ).reindex(columns=UNMATCHED_COLUMNS)
 
     rides_by_company = rides_daily.groupby("companyid")
     rows = []
