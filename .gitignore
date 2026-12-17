@@ -9,3 +9,6 @@ b2b-ops.intra.didiglobal.com.har
 curl_b2b*.txt
 b2b_auth.json
 *.log
+# export completo de dim_company (snapshot diario, >100MB) - no repo vai so o
+# arquivo enxuto dim_company_snapshot_*.csv, gerado a partir dele
+Base completa biztobiz.dim_company/guilhermemuniz_i*.csv

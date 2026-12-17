@@ -42,7 +42,7 @@ def using_full_rides_base() -> bool:
 # "is_test", "status" e "documentid" sao opcionais: se ausentes, o recurso
 # correspondente e simplesmente pulado.
 REQUIRED_COMPANY_COLS = ["id", "name", "hubspotid"]
-OPTIONAL_COMPANY_COLS = ["is_test", "status", "documentid"]
+OPTIONAL_COMPANY_COLS = ["is_test", "status", "documentid", "year", "month", "day"]
 
 TEST_NAME_PATTERN = r"(test|teste|homolog|sandbox|demo\b|fake|exemplo)"
 VALID_CNPJ = r"\d{14}"
@@ -92,6 +92,20 @@ def _read_company_file(path: str) -> pd.DataFrame:
     return df
 
 
+def _latest_snapshot(df: pd.DataFrame) -> pd.DataFrame:
+    """A base completa vem particionada por dia (colunas year/month/day): um
+    snapshot por empresa por dia. Mantem so o snapshot mais recente de cada id;
+    linhas corrompidas sem a data do snapshot (year nulo) sao descartadas junto.
+    Arquivo sem a particao (ex.: snapshot ja enxuto) passa direto.
+    """
+    if not {"year", "month", "day"}.issubset(df.columns):
+        return df
+    if df["year"].isna().all():
+        return df
+    df = df.dropna(subset=["year", "month", "day"])
+    return df.sort_values(["year", "month", "day"]).groupby("id", as_index=False).tail(1)
+
+
 @st.cache_data(ttl=3600, show_spinner="Carregando empresas (dim_company)...")
 def _load_companies_raw() -> pd.DataFrame:
     for d in COMPANY_FULL_DIR_CANDIDATES:
@@ -101,8 +115,8 @@ def _load_companies_raw() -> pd.DataFrame:
                 raise FileNotFoundError(
                     f"A pasta '{d}' existe mas nao tem nenhum arquivo .csv ou .xlsx dentro."
                 )
-            frames = [_read_company_file(f) for f in files]
-            return pd.concat(frames, ignore_index=True)
+            frames = [_latest_snapshot(_read_company_file(f)) for f in files]
+            return pd.concat(frames, ignore_index=True).drop_duplicates("id", keep="last")
     return _read_company_file(COMPANY_SAMPLE_XLSX)
 
 
@@ -119,6 +133,11 @@ def load_companies() -> pd.DataFrame:
     df = df[~df["_test"]]
     df = df.dropna(subset=["id"])
     df = df[df["hubspotid"].notna() & (df["hubspotid"] != 0)]
+    # Algumas empresas estao cadastradas duas vezes com o mesmo hubspotid
+    # (ex.: uma em offboarding e outra enabled). Manter uma linha por empresa
+    # para o cruzamento com o HubSpot nao duplicar a conta.
+    df["_status_priority"] = df["status"].map({"enabled": 0}).fillna(1)
+    df = df.sort_values("_status_priority").drop_duplicates("hubspotid", keep="first")
     return df[["id", "name", "hubspotid", "status"]].rename(columns={"id": "companyid"})
 
 
