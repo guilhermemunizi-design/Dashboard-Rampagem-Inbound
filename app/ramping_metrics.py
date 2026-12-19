@@ -1,9 +1,9 @@
 """Regras de negocio da rampagem (Demanda Dashboard, secoes 2.x + validacoes).
 
-- Dia 0 = data de entrada no estagio que marca o inicio da rampagem:
-  * B2B Inbound Ramp -> "5. Ramping" (1a CFT confirmada)
-  * B2B Website Table -> "Self Onboarding" (proxy do inicio de operacao; esse
-    pipeline nao tem estagio de Ramping nem data de CFT preenchida)
+- Dia 0 = data da 1a corrida real da empresa, vinda do B2B Ops
+  (reporttaxijob/chart: menor data com corrida na serie diaria). Enquanto a
+  empresa nao tem nenhuma corrida, cai de volta para a Previsao de fechamento
+  (closedate do deal no HubSpot).
 - "Mes fechado" = bloco de 30 dias corridos a partir do dia 0, NAO mes
   calendario. M1 = dias 0-29, M2 = dias 30-59, M3 = dias 60-89.
 - Meta de cada mes = % do "Potencial Mes" (share_vs_potencial_total):
@@ -39,6 +39,8 @@ class CompanyRamping:
     company_name: str
     cft_date: pd.Timestamp
     first_ride_date: pd.Timestamp | None
+    day_zero_date: pd.Timestamp
+    day_zero_source: str
     potencial_mes: float
     days_since_cft: int
     cumulative_rides: dict
@@ -94,18 +96,30 @@ def compute_company_ramping(
     pipeline_key: str = "inbound",
     pipeline_label: str = "B2B Inbound Ramp",
 ) -> CompanyRamping:
-    """rides: DataFrame com colunas ride_date, ride_count para UMA empresa."""
-    days_since_cft = (as_of.normalize() - cft_date.normalize()).days
+    """rides: DataFrame com colunas ride_date, ride_count para UMA empresa.
+
+    Dia 0 = data da 1a corrida (B2B Ops); sem corrida ainda, cai para cft_date
+    (Previsao de fechamento no HubSpot). Toda a regua (marcos 3..90 dias,
+    meses e farol) e calculada a partir desse dia 0.
+    """
     ride_dates = pd.to_datetime(rides["ride_date"])
     potencial = potencial_mes or 0
 
     com_corrida = rides.loc[rides["ride_count"] > 0, "ride_date"]
     first_ride_date = pd.to_datetime(com_corrida.min()).normalize() if not com_corrida.empty else None
+    if first_ride_date is not None:
+        day_zero = first_ride_date
+        day_zero_source = "primeira_corrida"
+    else:
+        day_zero = cft_date.normalize()
+        day_zero_source = "previsao_fechamento"
+
+    days_since_cft = (as_of.normalize() - day_zero).days
 
     cumulative_rides = {}
     milestone_targets = {}
     for day in MILESTONE_DAYS:
-        cutoff = cft_date.normalize() + pd.Timedelta(days=day)
+        cutoff = day_zero + pd.Timedelta(days=day)
         if days_since_cft + 1 >= day:
             cumulative_rides[day] = int(rides.loc[ride_dates <= cutoff, "ride_count"].sum())
         else:
@@ -116,8 +130,8 @@ def compute_company_ramping(
     month_actuals = {}
     month_targets = {}
     for m in range(1, months_elapsed + 1):
-        start = cft_date.normalize() + pd.Timedelta(days=(m - 1) * 30)
-        end = cft_date.normalize() + pd.Timedelta(days=m * 30)
+        start = day_zero + pd.Timedelta(days=(m - 1) * 30)
+        end = day_zero + pd.Timedelta(days=m * 30)
         mask = (ride_dates >= start) & (ride_dates < end)
         month_actuals[m] = int(rides.loc[mask, "ride_count"].sum())
         month_targets[m] = round(potencial * target_pct_for_month(m), 1)
@@ -133,6 +147,8 @@ def compute_company_ramping(
         company_name=company_name,
         cft_date=cft_date,
         first_ride_date=first_ride_date,
+        day_zero_date=day_zero,
+        day_zero_source=day_zero_source,
         potencial_mes=potencial_mes,
         days_since_cft=days_since_cft,
         cumulative_rides=cumulative_rides,

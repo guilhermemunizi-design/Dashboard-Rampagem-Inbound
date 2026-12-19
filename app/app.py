@@ -392,9 +392,9 @@ def render_detail_table(df: pd.DataFrame):
 def main():
     st.title("Acompanhamento de Rampagem — B2B")
     st.caption(
-        "Dia 0 = Previsão de fechamento (closedate) do negócio no HubSpot — data da 1ª CFT. "
-        "Mês fechado = bloco de 30 dias corridos a partir do dia 0. "
-        "1ª corrida = primeira data com corrida na série do B2B Ops."
+        "Dia 0 = 1ª corrida da empresa (série diária do B2B Ops); enquanto não houver "
+        "corrida, usa a Previsão de fechamento (closedate) do HubSpot. Mês fechado = bloco "
+        "de 30 dias corridos a partir do dia 0. Marcos 3d..90d = corridas acumuladas desde o dia 0."
     )
 
     with st.spinner("Calculando métricas de rampagem..."):
