@@ -30,8 +30,13 @@ NO_DATA = "#e1e0d9"
 st.set_page_config(page_title="Rampagem B2B", layout="wide")
 
 
+# Corridas podem comecar antes da data de fechamento registrada no HubSpot;
+# busca essa margem para tras para achar a data correta da 1a corrida.
+FIRST_RIDE_LOOKBACK_DAYS = 180
+
+
 def _ramping_company_window(hubspot_rows: list[dict], companies_master: pd.DataFrame):
-    """Empresas (companyid) e o primeiro dia 0 entre as empresas em rampagem."""
+    """Empresas (companyid) e o inicio da janela de busca de corridas na API."""
     hub = pd.DataFrame(hubspot_rows)
     if hub.empty:
         return (), None
@@ -44,7 +49,10 @@ def _ramping_company_window(hubspot_rows: list[dict], companies_master: pd.DataF
         .tolist()
     )
     cft_dates = pd.to_datetime(hub["cft_date"], errors="coerce", utc=True).dt.tz_localize(None)
-    return tuple(sorted(ids)), cft_dates.min()
+    earliest = cft_dates.min()
+    if earliest is None or pd.isna(earliest):
+        return tuple(sorted(ids)), None
+    return tuple(sorted(ids)), earliest - pd.Timedelta(days=FIRST_RIDE_LOOKBACK_DAYS)
 
 
 @st.cache_data(ttl=900)
@@ -361,13 +369,22 @@ def render_detail_table(df: pd.DataFrame):
     )
     if "cft_date" in df.columns:
         display_df.insert(1, "cft_date", df["cft_date"].dt.strftime("%d/%m/%Y"))
+    if "first_ride_date" in df.columns:
+        display_df.insert(
+            2,
+            "first_ride_date",
+            df["first_ride_date"].map(
+                lambda d: d.strftime("%d/%m/%Y") if pd.notna(d) else "—"
+            ),
+        )
     for day in MILESTONE_DAYS:
         display_df[f"{day}d"] = [r["cumulative_rides"].get(day) for _, r in df.iterrows()]
     display_df["current_month_pct"] = (display_df["current_month_pct"] * 100).map(lambda v: f"{v:.1f}%")
     display_df["status"] = display_df["status"].map(STATUS_LABELS)
     display_df.columns = (
-        ["Empresa", "Previsão de fechamento", "Responsável", "Pipeline", "Potencial mês", "Qtd de corridas",
-         "Dias desde início", "Mês de rampagem", "% da meta", "Status"] + [f"{d}d" for d in MILESTONE_DAYS]
+        ["Empresa", "Previsão de fechamento", "1ª corrida (B2B Ops)", "Responsável", "Pipeline",
+         "Potencial mês", "Qtd de corridas", "Dias desde início", "Mês de rampagem", "% da meta", "Status"]
+        + [f"{d}d" for d in MILESTONE_DAYS]
     )
     st.dataframe(display_df, width="stretch", hide_index=True)
 
@@ -375,8 +392,9 @@ def render_detail_table(df: pd.DataFrame):
 def main():
     st.title("Acompanhamento de Rampagem — B2B")
     st.caption(
-        "Dia 0: Inbound Ramp = entrada em '5. Ramping' (1ª CFT); Website Table = entrada em "
-        "'Self Onboarding'. Mês fechado = bloco de 30 dias corridos a partir do dia 0."
+        "Dia 0 = Previsão de fechamento (closedate) do negócio no HubSpot — data da 1ª CFT. "
+        "Mês fechado = bloco de 30 dias corridos a partir do dia 0. "
+        "1ª corrida = primeira data com corrida na série do B2B Ops."
     )
 
     with st.spinner("Calculando métricas de rampagem..."):

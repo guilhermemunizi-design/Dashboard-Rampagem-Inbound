@@ -38,6 +38,7 @@ class CompanyRamping:
     hubspot_company_id: str
     company_name: str
     cft_date: pd.Timestamp
+    first_ride_date: pd.Timestamp | None
     potencial_mes: float
     days_since_cft: int
     cumulative_rides: dict
@@ -98,6 +99,9 @@ def compute_company_ramping(
     ride_dates = pd.to_datetime(rides["ride_date"])
     potencial = potencial_mes or 0
 
+    com_corrida = rides.loc[rides["ride_count"] > 0, "ride_date"]
+    first_ride_date = pd.to_datetime(com_corrida.min()).normalize() if not com_corrida.empty else None
+
     cumulative_rides = {}
     milestone_targets = {}
     for day in MILESTONE_DAYS:
@@ -128,6 +132,7 @@ def compute_company_ramping(
         hubspot_company_id=hubspot_company_id,
         company_name=company_name,
         cft_date=cft_date,
+        first_ride_date=first_ride_date,
         potencial_mes=potencial_mes,
         days_since_cft=days_since_cft,
         cumulative_rides=cumulative_rides,
