@@ -27,6 +27,12 @@ SERIES_BLUE = "#2a78d6"
 MUTED = "#898781"
 NO_DATA = "#e1e0d9"
 
+# Meta de 90 dias por responsavel (corridas acumuladas da carteira na janela
+# de 90 dias a partir do dia 0 de cada conta). None = meta ainda nao definida.
+OWNER_GOALS_90D = {
+    "Daniela Mirales Lário": None,
+}
+
 st.set_page_config(page_title="Rampagem B2B", layout="wide")
 
 
@@ -351,12 +357,42 @@ def render_owner_summary(df: pd.DataFrame):
             atencao=("status", lambda s: int((s == "amarelo").sum())),
             abaixo=("status", lambda s: int((s == "vermelho").sum())),
             pct_medio=("current_month_pct", lambda s: round(s.mean() * 100, 1)),
+            realizado_90d=("rides_90d", "sum"),
         )
         .reset_index()
         .sort_values("empresas", ascending=False)
     )
-    summary.columns = ["Responsável", "Time", "Empresas", "No alvo", "Atenção", "Abaixo", "% médio da meta"]
-    st.dataframe(summary, width="stretch", hide_index=True)
+    summary["meta_90d"] = summary["owner_name"].map(OWNER_GOALS_90D)
+    summary["pct_meta_90d"] = [
+        (realizado / meta) if pd.notna(meta) and meta else None
+        for realizado, meta in zip(summary["realizado_90d"], summary["meta_90d"])
+    ]
+
+    display = pd.DataFrame(
+        {
+            "Responsável": summary["owner_name"],
+            "Time": summary["owner_team"],
+            "Empresas": summary["empresas"],
+            "No alvo": summary["no_alvo"],
+            "Atenção": summary["atencao"],
+            "Abaixo": summary["abaixo"],
+            "% médio da meta": summary["pct_medio"],
+            "Realizado 90 dias": summary["realizado_90d"].astype(int),
+            "Meta 90 dias": summary["meta_90d"].map(
+                lambda v: f"{v:,.0f}".replace(",", ".") if pd.notna(v) and v else "—"
+            ),
+            "% da meta 90 dias": summary["pct_meta_90d"].map(
+                lambda v: f"{v * 100:.0f}%" if v is not None else "—"
+            ),
+        }
+    )
+    st.dataframe(display, width="stretch", hide_index=True)
+    st.caption(
+        "Realizado 90 dias = soma das corridas das empresas da carteira na janela de 90 dias a "
+        "partir do dia 0 (1ª corrida) de cada conta; contas com menos de 90 dias entram com o "
+        "acumulado até hoje. Meta 90 dias = meta estipulada por responsável (corridas) — "
+        "'—' quando ainda não definida."
+    )
 
 
 def render_detail_table(df: pd.DataFrame):

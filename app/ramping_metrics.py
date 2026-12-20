@@ -43,6 +43,7 @@ class CompanyRamping:
     day_zero_source: str
     potencial_mes: float
     days_since_cft: int
+    rides_90d: int
     cumulative_rides: dict
     milestone_targets: dict
     month_actuals: dict
@@ -141,6 +142,12 @@ def compute_company_ramping(
     current_actual = month_actuals.get(current_month, 0)
     current_pct = (current_actual / current_target) if current_target else 0.0
 
+    # Corridas acumuladas na janela de 90 dias a partir do dia 0 (para a meta
+    # de 90 dias do responsavel). Contas com menos de 90 dias entram com o
+    # acumulado ate hoje.
+    cutoff_90 = day_zero + pd.Timedelta(days=90)
+    rides_90d = int(rides.loc[ride_dates <= cutoff_90, "ride_count"].sum())
+
     return CompanyRamping(
         companyid=companyid,
         hubspot_company_id=hubspot_company_id,
@@ -151,6 +158,7 @@ def compute_company_ramping(
         day_zero_source=day_zero_source,
         potencial_mes=potencial_mes,
         days_since_cft=days_since_cft,
+        rides_90d=rides_90d,
         cumulative_rides=cumulative_rides,
         milestone_targets=milestone_targets,
         month_actuals=month_actuals,
