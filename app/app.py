@@ -35,6 +35,11 @@ OWNER_GOALS_90D = {
     "Daniela Mirales Lário": None,
 }
 
+PIPELINE_VIEW_LABELS = {
+    "B2B Inbound Ramp": "Ramp — B2B Inbound Ramp",
+    "B2B Website Table": "Table — B2B Website Table",
+}
+
 st.set_page_config(page_title="Rampagem B2B", layout="wide")
 
 
@@ -459,12 +464,27 @@ def main():
         return
 
     st.sidebar.header("Filtros")
-    owners = sorted(df["owner_name"].unique().tolist())
-    selected_owners = st.sidebar.multiselect("Responsável (Inside Sales)", owners, default=owners)
-    pipelines = sorted(df["pipeline_label"].unique().tolist())
-    selected_pipelines = st.sidebar.multiselect("Pipeline", pipelines, default=pipelines)
+    all_pipelines = sorted(totals["pipeline_label"].dropna().unique().tolist())
+    selected_pipeline = st.sidebar.radio(
+        "Visão",
+        all_pipelines,
+        format_func=lambda p: PIPELINE_VIEW_LABELS.get(p, p),
+    )
 
-    scope = df[df["owner_name"].isin(selected_owners) & df["pipeline_label"].isin(selected_pipelines)]
+    df_view = df[df["pipeline_label"] == selected_pipeline]
+    if df_view.empty:
+        st.warning(
+            f"Nenhuma empresa do pipeline '{selected_pipeline}' cruzou com a base B2B Performance "
+            "(dim_company) ainda — veja a seção 'Cobertura dos pipelines do HubSpot' para o motivo "
+            "de cada negócio (sem Previsão de fechamento, sem cadastro em dim_company ou deal sem "
+            "empresa associada)."
+        )
+        return
+
+    owners = sorted(df_view["owner_name"].unique().tolist())
+    selected_owners = st.sidebar.multiselect("Responsável (Inside Sales)", owners, default=owners)
+
+    scope = df_view[df_view["owner_name"].isin(selected_owners)]
     if scope.empty:
         st.warning("Nenhuma empresa nos filtros selecionados.")
         return
