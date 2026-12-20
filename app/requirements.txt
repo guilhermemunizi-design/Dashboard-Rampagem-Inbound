@@ -4,3 +4,4 @@ altair
 requests
 pyarrow
 openpyxl
+tzdata

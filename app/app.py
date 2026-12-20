@@ -5,6 +5,8 @@ Fontes: HubSpot (pipelines B2B Inbound Ramp + B2B Website Table, com owners)
 Ver ramping_metrics.py para as regras de negocio e hubspot_client.py para os
 campos/estagios do CRM confirmados.
 """
+from zoneinfo import ZoneInfo
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -440,7 +442,10 @@ def main():
     )
 
     with st.spinner("Calculando métricas de rampagem..."):
-        as_of = pd.Timestamp.today().normalize()
+        # Data de corte no fuso do Brasil: o Streamlit Cloud roda em UTC e
+        # apos as 21h (horario de Brasilia) o dia UTC ja e o seguinte, o que
+        # mudava os dias decorridos e os marcos em relacao ao localhost.
+        as_of = pd.Timestamp.now(tz=ZoneInfo("America/Sao_Paulo")).tz_localize(None).normalize()
         df, unmatched, totals, por_owner, rides_info = load_full_dataset(str(as_of), DATA_SCHEMA_VERSION)
 
     render_data_source_banner(rides_info)
