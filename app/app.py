@@ -40,6 +40,11 @@ st.set_page_config(page_title="Rampagem B2B", layout="wide")
 # busca essa margem para tras para achar a data correta da 1a corrida.
 FIRST_RIDE_LOOKBACK_DAYS = 180
 
+# Bump quando mudar o schema/regras do DataFrame de load_full_dataset: entra
+# como argumento do st.cache_data para invalidar o cache quando so os modulos
+# importados (ramping_metrics, data_loader...) mudam de uma versao para outra.
+DATA_SCHEMA_VERSION = 2
+
 
 def _ramping_company_window(hubspot_rows: list[dict], companies_master: pd.DataFrame):
     """Empresas (companyid) e o inicio da janela de busca de corridas na API."""
@@ -64,6 +69,7 @@ def _ramping_company_window(hubspot_rows: list[dict], companies_master: pd.DataF
 @st.cache_data(ttl=900)
 def load_full_dataset(
     as_of_date: str,
+    data_version: int,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
     companies_master = load_companies()
     hubspot_rows = get_ramping_companies()
@@ -435,7 +441,7 @@ def main():
 
     with st.spinner("Calculando métricas de rampagem..."):
         as_of = pd.Timestamp.today().normalize()
-        df, unmatched, totals, por_owner, rides_info = load_full_dataset(str(as_of))
+        df, unmatched, totals, por_owner, rides_info = load_full_dataset(str(as_of), DATA_SCHEMA_VERSION)
 
     render_data_source_banner(rides_info)
     render_pipeline_coverage(df, unmatched, totals, por_owner)
